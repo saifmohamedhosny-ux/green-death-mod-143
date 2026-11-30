@@ -1,0 +1,56 @@
+name: Build Green Death
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+      - name: Create All Files
+        run: |
+          mkdir -p src/main/java/com/green src/main/resources
+          cat > settings.gradle <<'EOF'
+          pluginManagement { repositories { maven { name='Fabric'; url='https://maven.fabricmc.net/' } gradlePluginPortal() } }
+          EOF
+          cat > build.gradle <<'EOF'
+          plugins { id 'fabric-loom' version '1.9-SNAPSHOT' id 'maven-publish' }
+          version="1.0" group="com.green" base { archivesName='green-death' }
+          repositories { mavenCentral() }
+          dependencies { minecraft "com.mojang:minecraft:1.21.1" mappings "net.fabricmc:yarn:1.21.1+build.1:v2" modImplementation "net.fabricmc:fabric-loader:0.16.9" modImplementation "net.fabricmc.fabric-api:fabric-api:0.102.0+1.21.1" }
+          tasks.withType(JavaCompile).configureEach { options.release=21 }
+          EOF
+          cat > src/main/resources/fabric.mod.json <<'EOF'
+          {"schemaVersion":1,"id":"green-death","version":"1.0","name":"Green Death","description":"Touch green = die","authors":["Seif"],"license":"MIT","environment":"*","entrypoints":{"main":["com.green.GreenDeath"]},"depends":{"fabricloader":">=0.16.0","minecraft":"~1.21.1","java":">=21","fabric-api":"*"}}
+          EOF
+          cat > src/main/java/com/green/GreenDeath.java <<'EOF'
+          package com.green;
+          import net.fabricmc.api.ModInitializer;
+          import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
+          import net.minecraft.block.Blocks;
+          import net.minecraft.entity.damage.DamageTypes;
+          import net.minecraft.server.network.ServerPlayerEntity;
+          import net.minecraft.util.math.BlockPos;
+          public class GreenDeath implements ModInitializer {
+            public void onInitialize() {
+              ServerTickEvents.END_SERVER_TICK.register(server -> {
+                for (ServerPlayerEntity p : server.getPlayerManager().getPlayerList()) {
+                  if (p.isSpectator() || p.isCreative()) continue;
+                  BlockPos below = p.getBlockPos().down();
+                  var block = p.getWorld().getBlockState(below).getBlock();
+                  boolean isGreen = block == Blocks.GRASS_BLOCK || block == Blocks.OAK_LEAVES || block == Blocks.BIRCH_LEAVES || block == Blocks.SPRUCE_LEAVES || block == Blocks.JUNGLE_LEAVES || block == Blocks.ACACIA_LEAVES || block == Blocks.DARK_OAK_LEAVES || block == Blocks.MANGROVE_LEAVES || block == Blocks.CHERRY_LEAVES || block == Blocks.GREEN_WOOL || block == Blocks.LIME_WOOL || block == Blocks.GREEN_CONCRETE || block == Blocks.LIME_CONCRETE || block == Blocks.EMERALD_BLOCK || block == Blocks.MOSS_BLOCK || block == Blocks.CACTUS || block == Blocks.SLIME_BLOCK || block == Blocks.GREEN_BED || block == Blocks.LIME_BED || block == Blocks.GREEN_CARPET || block == Blocks.LIME_CARPET || block == Blocks.GREEN_TERRACOTTA || block == Blocks.LIME_TERRACOTTA;
+                  if (isGreen) p.damage(p.getWorld().getDamageSources().create(DamageTypes.OUT_OF_WORLD), 1000f);
+                }
+              });
+            }
+          }
+          EOF
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+      - run: gradle build --info
+      - uses: actions/upload-artifact@v4
+        with:
+          name: green-death-jar
+          path: build/libs/*.jar
